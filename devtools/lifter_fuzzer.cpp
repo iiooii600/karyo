@@ -1132,7 +1132,9 @@ std::optional<BodyUnit> generate_compound_unit(RegPool& rp, bool has_stack_frame
     // Bounded counted loop (2..6 iterations) using callee-saved RBX/EBX as counter
     // so body instructions freely mutate volatile regs without risking infinite loops.
     uint8_t iters = static_cast<uint8_t>(2 + (rp.rng() % 5));
-    bool fv_loop = true;
+    // The loop body inherits the caller's flags on its first iteration, so it must not
+    // assume flag validity the preceding units did not establish.
+    bool fv_loop = flags_valid;
     std::vector<uint8_t> loop_body;
     size_t n_body = 2 + (rp.rng() % 3);
     for (size_t k = 0; k < n_body; ++k) {

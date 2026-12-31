@@ -11,6 +11,7 @@
 #include <cctype>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <random>
 #include <set>
 #include <sstream>
@@ -728,6 +729,17 @@ bool compare_emulation_outputs(Arch arch, const EmulationResult& ra, const Emula
 
 }  // namespace
 
+namespace {
+// Unicorn 2.1.4's uc_open/uc_mem_map/uc_mem_write touch process-global QEMU state
+// (vmem allocator, TLB flush) without internal locking, so concurrent engine setup
+// from multiple threads corrupts the vmem map and faults in uc_mem_map. Serialize
+// the whole setup phase; emulation itself (uc_emu_start) is per-engine and safe.
+std::mutex& unicorn_setup_mutex() {
+  static std::mutex m;
+  return m;
+}
+}  // namespace
+
 MicroEmulator::MicroEmulator(Arch arch) : arch_(arch) {}
 MicroEmulator::~MicroEmulator() = default;
 
@@ -736,6 +748,7 @@ EmulationResult MicroEmulator::emulate(const PEImage& image, VA start_va, const 
   EmulationResult res;
   const OverlayMap& mem = overlay ? *overlay : image.base_overlay();
 
+  std::lock_guard<std::mutex> setup_lock(unicorn_setup_mutex());
   UcGuard guard;
   unsigned int mode = (arch_ == Arch::X86_64) ? KARYO_UC_MODE_64 : KARYO_UC_MODE_32;
   uc_err err = uc_open(KARYO_UC_ARCH_X86, mode, &guard.uc);
